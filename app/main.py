@@ -1,5 +1,5 @@
 from io import BytesIO, StringIO
-import json
+import json, hashlib
 import csv, hmac, logging, os, re, time
 from collections import defaultdict, deque
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -12,6 +12,8 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 from pypdf import PdfReader
+import psycopg
+from psycopg.rows import dict_row
 
 app = FastAPI(title="BEU Result Hub", version="0.5.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
@@ -385,3 +387,137 @@ async def export_results_pdf(request: Request, file: UploadFile = File(...),
     audit_upload(request, "export_pdf", len(rows), invalid)
     return StreamingResponse(pdf_bytes(rows), media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="beu-college-results.pdf"'})
+
+
+def database_connection():
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
+        raise HTTPException(503, "Persistent database is not configured.")
+    try:
+        return psycopg.connect(url, row_factory=dict_row, connect_timeout=8)
+    except Exception:
+        audit.exception("database_connection_failed")
+        raise HTTPException(503, "Database is temporarily unavailable.")
+
+@app.post("/api/student/confirm")
+async def confirm_student_result(
+    registration_number: str = Form(...),
+    consent: str = Form(...),
+    consent_version: str = Form(...),
+    result_pdf: UploadFile = File(...)
+):
+    registration_number = registration_number.strip()
+    if not REGISTRATION_PATTERN.fullmatch(registration_number):
+        raise HTTPException(400, "Enter a valid 11-digit registration number.")
+    if consent.lower() not in ("yes", "true", "1") or consent_version != "1.0":
+        raise HTTPException(400, "Current student consent is required.")
+    raw = await read_upload(result_pdf)
+    if not (result_pdf.filename or "").lower().endswith(".pdf") or not raw.startswith(b"%PDF"):
+        raise HTTPException(400, "Upload a valid BEU result PDF.")
+    result = extract_pdf_result(raw)
+    if result["registration_number"] != registration_number:
+        raise HTTPException(400, "Registration number does not match the uploaded PDF.")
+    try:
+        semester = int(result["semester"])
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Semester could not be identified reliably.")
+    if not 1 <= semester <= 8:
+        raise HTTPException(422, "Semester is outside the supported range.")
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        with database_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO student_results
+                    (registration_number, student_name, college, branch, semester, sgpa, cgpa,
+                     result_status, consent_given, consent_at, consent_version,
+                     student_confirmed_at, source_pdf_sha256)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,TRUE,now(),%s,now(),%s)
+                    RETURNING id
+                """, (registration_number, result["student_name"], result["college"], result["branch"],
+                      semester, result.get("sgpa") or None, result.get("cgpa") or None,
+                      result.get("result_status") or None, consent_version, digest))
+                result_id = cur.fetchone()["id"]
+                for subject in result["subjects"]:
+                    cur.execute("""
+                        INSERT INTO student_subjects
+                        (result_id, subject_code, subject_name, internal_marks, external_marks,
+                         total_marks, grade, credits)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                    """, (result_id, subject["code"], subject["name"], subject.get("internal_marks"),
+                          subject.get("external_marks"), subject.get("total_marks"),
+                          subject.get("grade"), subject.get("credit") or None))
+        return {"status":"saved", "result_id":result_id,
+                "message":"Your confirmed result has been saved. You can request deletion through the site administrator."}
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(409, "A result for this registration number and semester already exists. Contact the administrator if a correction is needed.")
+    except HTTPException:
+        raise
+    except Exception:
+        audit.exception("student_result_save_failed")
+        raise HTTPException(503, "The result could not be saved. No success was recorded.")
+
+@app.get("/api/admin/results.xlsx")
+def admin_results_xlsx(request: Request, x_admin_token: str = Header(default=""),
+                       college: str = "", branch: str = "", semester: int = 0):
+    require_admin(x_admin_token)
+    return admin_results_export("xlsx", college, branch, semester)
+
+@app.get("/api/admin/results.pdf")
+def admin_results_pdf(request: Request, x_admin_token: str = Header(default=""),
+                      college: str = "", branch: str = "", semester: int = 0):
+    require_admin(x_admin_token)
+    return admin_results_export("pdf", college, branch, semester)
+
+def admin_results_export(fmt: str, college: str, branch: str, semester: int):
+    if semester and not 1 <= semester <= 8:
+        raise HTTPException(400, "Semester must be between 1 and 8.")
+    clauses, params = [], []
+    if college:
+        clauses.append("r.college = %s"); params.append(college)
+    if branch:
+        clauses.append("r.branch = %s"); params.append(branch)
+    if semester:
+        clauses.append("r.semester = %s"); params.append(semester)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    try:
+        with database_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT r.registration_number, r.student_name, r.college, r.branch, r.semester,
+                           r.sgpa, r.cgpa, r.result_status, s.subject_code, s.subject_name,
+                           s.internal_marks, s.external_marks, s.total_marks, s.grade, s.credits
+                    FROM student_results r
+                    LEFT JOIN student_subjects s ON s.result_id = r.id
+                """ + where + " ORDER BY r.college, r.branch, r.semester, r.registration_number, s.subject_code",
+                params)
+                rows = [dict(row) for row in cur.fetchall()]
+    except HTTPException:
+        raise
+    except Exception:
+        audit.exception("admin_export_failed")
+        raise HTTPException(503, "Could not retrieve stored results.")
+    if not rows:
+        raise HTTPException(404, "No saved results match these filters.")
+    columns = ["registration_number","student_name","college","branch","semester","sgpa","cgpa",
+               "result_status","subject_code","subject_name","internal_marks","external_marks",
+               "total_marks","grade","credits"]
+    clean = [{k: ("" if row.get(k) is None else str(row.get(k))) for k in columns} for row in rows]
+    if fmt == "xlsx":
+        wb = Workbook(); ws = wb.active; ws.title = "BEU Results"; ws.append(columns)
+        for row in clean: ws.append([row[k] for k in columns])
+        ws.freeze_panes = "A2"; ws.auto_filter.ref = ws.dimensions
+        out = BytesIO(); wb.save(out); out.seek(0)
+        return StreamingResponse(out, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition":'attachment; filename="beu-results.xlsx"'})
+    out = BytesIO()
+    doc = SimpleDocTemplate(out, pagesize=landscape(A4), rightMargin=12, leftMargin=12)
+    data = [columns] + [[row[k] for k in columns] for row in clean]
+    table = Table(data, repeatRows=1)
+    table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#17365D")),
+        ("TEXTCOLOR",(0,0),(-1,0),colors.white),("FONTSIZE",(0,0),(-1,-1),5),
+        ("GRID",(0,0),(-1,-1),0.3,colors.grey)]))
+    doc.build([Paragraph("BEU Result Hub — Saved Results", getSampleStyleSheet()["Title"]), table])
+    out.seek(0)
+    return StreamingResponse(out, media_type="application/pdf",
+        headers={"Content-Disposition":'attachment; filename="beu-results.pdf"'})
