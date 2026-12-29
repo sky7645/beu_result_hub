@@ -1,16 +1,7 @@
-        "registration_validation": "Format check only; confirm every issued number against official BEU records",
-        "registration_pattern": "24 | 153 | 132 | 0XX (working SCE 2024 CSE-DS pattern)",
 from io import BytesIO, StringIO
-import csv
-import hmac
-import os
-import re
-import time
-import logging
+import csv, hmac, logging, os, re, time
 from collections import defaultdict, deque
-from fastapi import Request
-
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook, load_workbook
@@ -20,33 +11,35 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 
-app = FastAPI(title="BEU Result Hub", version="0.3.0")
+app = FastAPI(title="BEU Result Hub", version="0.4.1")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 logging.basicConfig(level=logging.INFO)
 audit = logging.getLogger("beu_result_hub.audit")
 _request_times = defaultdict(deque)
 
-def enforce_rate_limit(request: Request, limit=12, window=60):
-    now = time.monotonic()
-    key = request.client.host if request.client else "unknown"
-    events = _request_times[key]
-    while events and now - events[0] > window:
-        events.popleft()
-    if len(events) >= limit:
-        audit.warning("rate_limit_rejected ip=%s path=%s", key, request.url.path)
-        raise HTTPException(429, "Too many requests. Please wait one minute.")
-    events.append(now)
-
-def audit_upload(request: Request, action: str, count: int, skipped: int):
-    client = request.client.host if request.client else "unknown"
-    audit.info("upload_processed action=%s ip=%s rows=%d invalid_rows=%d", action, client, count, skipped)
-
-
-REGISTRATION_PATTERN = re.compile(r"^241531320\d{2}$")
+# Working format supplied for SCE 2024 CSE-DS: 24|153|132|0XX.
+# Shape validation only; this does not prove BEU issued the number.
+REGISTRATION_PATTERN = re.compile(r"^24153132\d{3}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 RESULT_COLUMNS = ["registration_number", "student_name", "branch", "subject_code",
                   "subject_name", "internal_marks", "external_marks", "total_marks",
                   "grade", "result_status"]
+
+def enforce_rate_limit(request: Request, limit=12, window=60):
+    now = time.monotonic()
+    client = request.client.host if request.client else "unknown"
+    events = _request_times[client]
+    while events and now - events[0] > window:
+        events.popleft()
+    if len(events) >= limit:
+        audit.warning("rate_limit_rejected ip=%s path=%s", client, request.url.path)
+        raise HTTPException(429, "Too many requests. Please wait one minute.")
+    events.append(now)
+
+def audit_upload(request: Request, action: str, count: int, invalid: int):
+    client = request.client.host if request.client else "unknown"
+    audit.info("upload_processed action=%s ip=%s rows=%d invalid_rows=%d",
+               action, client, count, invalid)
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -61,37 +54,44 @@ def health():
 def config():
     return {
         "college": "Saharsa College of Engineering",
-        "college_code_source": "BEU examination-centre listing",
+        "college_code": "132",
+        "college_code_status": "working value; verify with BEU",
         "batch": "2024-2028",
+        "branch": "CSE (Data Science)",
+        "branch_code": "153",
+        "registration_pattern": "24 | 153 | 132 | 0XX",
+        "registration_validation": "Shape check only; not proof of an issued registration number",
         "semesters": list(range(1, 9)),
+        "source_status": "manual_authorized_upload_only",
         "result_source": "https://beu-bih.ac.in/result-one",
-        "notice": "No public bulk API or authorized bulk connector has been established. Upload only result files you are authorized to process."
+        "notice": "No authorized public bulk API/connector has been established. Upload only result files you are authorized to process."
     }
 
 def require_admin(token):
     expected = os.getenv("ADMIN_API_KEY", "")
     if not expected:
-        raise HTTPException(503, "Admin uploads are disabled until ADMIN_API_KEY is configured in Render.")
+        raise HTTPException(503, "Admin uploads disabled: site owner must configure ADMIN_API_KEY in Render.")
     if not token or not hmac.compare_digest(token, expected):
         raise HTTPException(401, "Invalid admin token.")
 
-async def file_bytes(file):
+async def read_upload(file):
     raw = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File exceeds 10 MB.")
     return raw
 
 async def read_registration_csv(file):
-    raw = await file_bytes(file)
+    raw = await read_upload(file)
     try:
-        text = raw.decode("utf-8-sig")
+        reader = csv.DictReader(StringIO(raw.decode("utf-8-sig")))
     except UnicodeDecodeError:
         raise HTTPException(400, "Please upload a UTF-8 CSV file.")
-    reader = csv.DictReader(StringIO(text))
-    if not reader.fieldnames or "registration_number" not in [h.strip().lower() for h in reader.fieldnames]:
+    if not reader.fieldnames:
+        raise HTTPException(400, "CSV file has no header row.")
+    key = next((h for h in reader.fieldnames if h and h.strip().lower() == "registration_number"), None)
+    if not key:
         raise HTTPException(400, "CSV must contain a registration_number column.")
-    key = next(h for h in reader.fieldnames if h.strip().lower() == "registration_number")
-    rows, seen, invalid = [], set(), []
+    rows, invalid, seen = [], [], set()
     for row in reader:
         reg = (row.get(key) or "").strip()
         if not reg:
@@ -104,7 +104,7 @@ async def read_registration_csv(file):
     return rows, invalid
 
 async def read_result_rows(file):
-    raw = await file_bytes(file)
+    raw = await read_upload(file)
     name = (file.filename or "").lower()
     try:
         if name.endswith(".csv"):
@@ -118,11 +118,10 @@ async def read_result_rows(file):
         else:
             raise HTTPException(400, "Result files must be .csv or .xlsx.")
     except (UnicodeDecodeError, ValueError, StopIteration):
-        raise HTTPException(400, "Could not read the file. Use a valid UTF-8 CSV or XLSX.")
+        raise HTTPException(400, "Could not read file. Use valid UTF-8 CSV or XLSX.")
     if not data:
-        raise HTTPException(400, "The uploaded result file is empty.")
-    headers = set(data[0].keys())
-    missing = [c for c in RESULT_COLUMNS if c not in headers]
+        raise HTTPException(400, "Uploaded result file is empty.")
+    missing = [c for c in RESULT_COLUMNS if c not in set(data[0].keys())]
     if missing:
         raise HTTPException(400, "Missing required columns: " + ", ".join(missing))
     output, invalid = [], 0
@@ -133,10 +132,10 @@ async def read_result_rows(file):
             continue
         output.append(item)
     if not output:
-        raise HTTPException(400, "No rows with valid 11-digit registration numbers were found.")
+        raise HTTPException(400, "No rows matching the configured registration format were found.")
     return output, invalid
 
-def xlsx_bytes(rows):
+def workbook_bytes(rows):
     wb = Workbook()
     ws = wb.active
     ws.title = "College Results"
@@ -151,20 +150,21 @@ def xlsx_bytes(rows):
     ws.auto_filter.ref = ws.dimensions
     for col, width in zip("ABCDEFGHIJ", [22, 24, 20, 16, 30, 16, 16, 14, 12, 16]):
         ws.column_dimensions[col].width = width
-    out = BytesIO()
-    wb.save(out)
-    out.seek(0)
-    return out
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+    return output
 
 def pdf_bytes(rows):
-    out = BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=22, bottomMargin=22)
+    output = BytesIO()
+    doc = SimpleDocTemplate(output, pagesize=landscape(A4),
+                            rightMargin=18, leftMargin=18, topMargin=22, bottomMargin=22)
     styles = getSampleStyleSheet()
     elements = [Paragraph("BEU Result Hub — Uploaded College Result Data", styles["Title"]),
-                Paragraph("Unofficial report generated from an authorized uploaded file. Verify against the university-issued result.", styles["BodyText"]),
-                Spacer(1, 12)]
+                Paragraph("Unofficial report from an authorized upload. Verify against the university-issued result.",
+                          styles["BodyText"]), Spacer(1, 12)]
     data = [[c.replace("_", " ").title() for c in RESULT_COLUMNS]]
-    data += [[r.get(c, "") for c in RESULT_COLUMNS] for r in rows]
+    data.extend([[row.get(c, "") for c in RESULT_COLUMNS] for row in rows])
     table = Table(data, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#17365D")),
@@ -178,15 +178,15 @@ def pdf_bytes(rows):
     ]))
     elements.append(table)
     doc.build(elements)
-    out.seek(0)
-    return out
+    output.seek(0)
+    return output
 
 @app.post("/api/results/preview")
 async def preview(file: UploadFile = File(...)):
     rows, invalid = await read_registration_csv(file)
     return {"valid_count": len(rows), "invalid_count": len(invalid),
             "registration_numbers": rows[:500], "invalid_examples": invalid[:20],
-            "validation_note": "Format validation only; it does not verify student identity, college affiliation, or results."}
+            "validation_note": "Shape check only; no student, college, or result verification."}
 
 @app.post("/api/results/export-csv")
 async def export_registration_xlsx(file: UploadFile = File(...)):
@@ -201,29 +201,38 @@ async def export_registration_xlsx(file: UploadFile = File(...)):
     output = BytesIO()
     wb.save(output)
     output.seek(0)
-    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    return StreamingResponse(output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="beu-registration-list.xlsx"'})
 
 @app.post("/api/results/result-preview")
-async def result_preview(file: UploadFile = File(...), x_admin_token: str = Header(default="")):
+async def result_preview(request: Request, file: UploadFile = File(...),
+                         x_admin_token: str = Header(default="")):
+    enforce_rate_limit(request)
     require_admin(x_admin_token)
     rows, invalid = await read_result_rows(file)
+    audit_upload(request, "preview", len(rows), invalid)
     return {"row_count": len(rows), "invalid_rows_skipped": invalid,
             "columns": RESULT_COLUMNS, "sample": rows[:10],
             "note": "Uploaded data only; not independently verified by BEU."}
 
 @app.post("/api/results/export-results.xlsx")
-async def export_results_xlsx(file: UploadFile = File(...), x_admin_token: str = Header(default="")):
+async def export_results_xlsx(request: Request, file: UploadFile = File(...),
+                              x_admin_token: str = Header(default="")):
+    enforce_rate_limit(request)
     require_admin(x_admin_token)
-    rows, _ = await read_result_rows(file)
-    output = xlsx_bytes(rows)
-    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    rows, invalid = await read_result_rows(file)
+    audit_upload(request, "export_xlsx", len(rows), invalid)
+    return StreamingResponse(workbook_bytes(rows),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="beu-college-results.xlsx"'})
 
 @app.post("/api/results/export-results.pdf")
-async def export_results_pdf(file: UploadFile = File(...), x_admin_token: str = Header(default="")):
+async def export_results_pdf(request: Request, file: UploadFile = File(...),
+                             x_admin_token: str = Header(default="")):
+    enforce_rate_limit(request)
     require_admin(x_admin_token)
-    rows, _ = await read_result_rows(file)
-    output = pdf_bytes(rows)
-    return StreamingResponse(output, media_type="application/pdf",
+    rows, invalid = await read_result_rows(file)
+    audit_upload(request, "export_pdf", len(rows), invalid)
+    return StreamingResponse(pdf_bytes(rows), media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="beu-college-results.pdf"'})
