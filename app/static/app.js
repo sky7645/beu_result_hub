@@ -36,6 +36,29 @@ form.addEventListener("submit",async e=>{
     p.subjects.forEach(s=>{const tr=document.createElement("tr");[s.code,s.name,s.external_marks,s.internal_marks,s.total_marks,s.grade,s.credit].forEach(v=>{const td=document.createElement("td");td.textContent=v??"";tr.append(td);});tbody.append(tr);});
     table.append(tbody);details.after(table);
     document.getElementById("preview").hidden=false;
+
+    let confirmButton=document.getElementById("confirmResult");
+    if(!confirmButton){
+      confirmButton=document.createElement("button");
+      confirmButton.id="confirmResult";confirmButton.type="button";
+      confirmButton.textContent="Confirm and securely save my result";
+      document.getElementById("preview").append(confirmButton);
+    }
+    confirmButton.onclick=async()=>{
+      if(!document.getElementById("studentConsent").checked){statusText.textContent="Consent is required.";return;}
+      confirmButton.disabled=true;statusText.textContent="Saving your confirmed result…";
+      const saveData=new FormData();
+      saveData.append("registration_number",reg);saveData.append("consent","yes");
+      saveData.append("consent_version","1.0");saveData.append("result_pdf",file);
+      try{
+        const saved=await fetch("/api/student/confirm",{method:"POST",body:saveData});
+        const body=await saved.json();
+        if(!saved.ok)throw new Error(body.detail||"Could not save result.");
+        statusText.textContent=body.message;
+        confirmButton.textContent="Result saved";
+      }catch(err){statusText.textContent=err.message;confirmButton.disabled=false;}
+    };
+
     statusText.textContent=p.message+" "+p.extraction_note;
   }catch(err){statusText.textContent=err.message;}
   finally{submitButton.disabled=false;}
