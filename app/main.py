@@ -189,80 +189,127 @@ def pdf_bytes(rows):
     return output
 
 
-def extract_pdf_identity(raw: bytes):
+def extract_pdf_result(raw: bytes):
     try:
         reader = PdfReader(BytesIO(raw))
         if reader.is_encrypted:
             raise HTTPException(400, "This PDF is password-protected. Upload an unlocked result PDF.")
-        text = "\\n".join(page.extract_text() or "" for page in reader.pages[:8])
+        text = "\n".join(page.extract_text() or "" for page in reader.pages[:8])
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(400, "Could not read this PDF. Please upload the original BEU result PDF.")
     if not text.strip():
         raise HTTPException(422, "No selectable text was found. This may be a scanned PDF; OCR support is not enabled yet.")
-    normalized = re.sub(r"[ \\t]+", " ", text)
-    name = ""
-    patterns = [
-        r"(?:Student\\s*Name|Name of Student|Candidate Name)\\s*[:.-]\\s*([A-Z][A-Z .'-]{2,})",
-        r"(?:Name)\\s*[:.-]\\s*([A-Z][A-Z .'-]{2,})"
-    ]
-    for pattern in patterns:
+
+    normalized = re.sub(r"[ \t]+", " ", text)
+    def field(pattern):
         match = re.search(pattern, normalized, re.I)
-        if match:
-            name = re.split(r"\\s{2,}|Father|Mother|Registration|Roll|Course|Branch", match.group(1), maxsplit=1, flags=re.I)[0].strip(" :-")
-            if name:
-                break
-    semester_match = re.search(r"(?:(\\d{1,2})(?:st|nd|rd|th)?\\s*Semester|Semester\\s*[:.-]?\\s*(\\d{1,2}))", normalized, re.I)
-    semester = next((g for g in semester_match.groups() if g), "") if semester_match else ""
-    return {"student_name": name, "semester": semester, "text_detected": True,
-            "extraction_note": "Please verify extracted name and semester against the uploaded BEU PDF. Extraction depends on the PDF layout."}
+        return match.group(1).strip() if match else ""
+
+    registration = field(r"Registration\s*No\s*:\s*(\d{11})")
+    student_name = field(r"Student\s*Name\s*:\s*([^\n]+)")
+    college_line = field(r"College\s*Name\s*:\s*([^\n]+)")
+    course_line = field(r"Course\s*Name\s*:\s*([^\n]+)")
+    college = re.sub(r"^\s*\d+\s*-\s*", "", college_line).strip()
+    branch = re.sub(r"^\s*\d+\s*-\s*", "", course_line).strip()
+
+    sem_match = re.search(r"Semester\s*:\s*(I{1,3}|IV|V?I{0,3}|VIII|[1-8])\b", normalized, re.I)
+    semester = sem_match.group(1).upper() if sem_match else ""
+    roman = {"I":1,"II":2,"III":3,"IV":4,"V":5,"VI":6,"VII":7,"VIII":8}
+    semester_number = roman.get(semester, int(semester) if semester.isdigit() else None)
+
+    subject_rows = []
+    current_code = None
+    current_name = []
+    row_tail = re.compile(r"^(.*?)\s+((?:\d{1,3}|AB|NA|N/A|NE))\s+((?:\d{1,3}|AB|NA|N/A|NE))\s+((?:\d{1,3}|AB|NA|N/A|NE))\s+([A-F][+]?)\s+(\d+(?:\.\d+)?)\s*$", re.I)
+
+    def flush_subject():
+        nonlocal current_code, current_name
+        if current_code and current_name:
+            joined = " ".join(current_name).strip()
+            tail = row_tail.match(joined)
+            if tail:
+                subject_name, ese, ia, total, grade, credit = tail.groups()
+                subject_rows.append({
+                    "code": current_code, "name": subject_name.strip(),
+                    "external_marks": ese, "internal_marks": ia,
+                    "total_marks": total, "grade": grade.upper(), "credit": credit
+                })
+        current_code, current_name = None, []
+
+    in_subject_table = False
+    for raw_line in text.splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip()
+        upper = line.upper()
+        if upper in ("THEORY", "PRACTICAL"):
+            in_subject_table = True
+            flush_subject()
+            continue
+        if upper.startswith("SGPA") or upper.startswith("REMARKS"):
+            flush_subject()
+            in_subject_table = False
+        if not in_subject_table or not line:
+            continue
+        code_match = re.match(r"^(\d{6}[A-Z]?)\s+(.+)$", line, re.I)
+        if code_match:
+            flush_subject()
+            current_code = code_match.group(1).upper()
+            current_name = [code_match.group(2)]
+        elif current_code:
+            current_name.append(line)
+    flush_subject()
+
+    sgpa_values = {}
+    sgpa_match = re.search(r"SGPA\s+((?:[\d.]+\s+|-\s+){8,9}[\d.]+)", normalized, re.I)
+    if sgpa_match:
+        vals = re.findall(r"\d+(?:\.\d+)?|-", sgpa_match.group(1))
+        if len(vals) >= 9:
+            sgpa_values = {str(i+1): vals[i] for i in range(8)}
+            current_cgpa = vals[8]
+        else:
+            current_cgpa = ""
+    else:
+        current_cgpa = ""
+    remarks = field(r"Remarks:\s*([A-Z ]+)")
+    if not registration or not student_name or not college or not branch:
+        raise HTTPException(422, "Could not identify all student details in this BEU PDF. Please upload the original result PDF.")
+    if not subject_rows:
+        raise HTTPException(422, "Student details were detected, but the subject table could not be parsed reliably. This PDF layout needs review.")
+    return {
+        "registration_number": registration, "student_name": student_name,
+        "college": college, "branch": branch, "semester": semester_number or semester,
+        "subjects": subject_rows, "sgpa": sgpa_values.get(str(semester_number), "") if semester_number else "",
+        "semester_sgpa": sgpa_values, "cgpa": current_cgpa, "result_status": remarks,
+        "extraction_note": "Automatically extracted from the uploaded selectable-text BEU PDF. Verify every field before confirmation."
+    }
 
 @app.post("/api/student/preview")
 async def student_result_preview(
     registration_number: str = Form(...),
-    college: str = Form(...),
-    branch: str = Form(...),
-    sgpa: str = Form(...),
-    subjects: str = Form(...),
     consent: str = Form(...),
     consent_version: str = Form(...),
     result_pdf: UploadFile = File(...)
 ):
-    if not REGISTRATION_PATTERN.fullmatch(registration_number.strip()):
+    registration_number = registration_number.strip()
+    if not REGISTRATION_PATTERN.fullmatch(registration_number):
         raise HTTPException(400, "Enter a valid 11-digit registration number.")
     if consent.lower() not in ("yes", "true", "1"):
         raise HTTPException(400, "Student consent is required before processing this result.")
     if consent_version != "1.0":
         raise HTTPException(400, "Please accept the current consent statement.")
-    if not college.strip() or not branch.strip():
-        raise HTTPException(400, "Enter your college and branch.")
-    try:
-        sgpa_value = float(sgpa)
-        if not 0 <= sgpa_value <= 10:
-            raise ValueError()
-    except ValueError:
-        raise HTTPException(400, "Enter a valid SGPA between 0 and 10.")
     raw = await read_upload(result_pdf)
     if not (result_pdf.filename or "").lower().endswith(".pdf") or not raw.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a valid BEU result PDF.")
-    identity = extract_pdf_identity(raw)
-    try:
-        subject_rows = json.loads(subjects)
-        if not isinstance(subject_rows, list) or not subject_rows:
-            raise ValueError()
-        for subject in subject_rows:
-            if not all(str(subject.get(k, "")).strip() for k in ("code", "name", "total", "grade")):
-                raise ValueError()
-    except (ValueError, TypeError, json.JSONDecodeError, AttributeError):
-        raise HTTPException(400, "Enter subjects as valid subject rows with code, name, total and grade.")
-    # Preview only: do not persist student data until durable database storage is configured.
-    return {"status": "preview_ready", "student_name": identity["student_name"],
-            "semester": identity["semester"], "registration_number": registration_number.strip(),
-            "college": college.strip(), "branch": branch.strip(), "sgpa": sgpa_value,
-            "subjects": subject_rows, "extraction_note": identity["extraction_note"],
-            "storage_status": "not_saved",
-            "message": "Review the extracted details. Nothing has been stored yet."}
+    result = extract_pdf_result(raw)
+    if result["registration_number"] != registration_number:
+        raise HTTPException(400, "The registration number in the PDF does not match the number entered. Please check and upload the correct result.")
+    result.update({
+        "status": "preview_ready",
+        "storage_status": "not_saved",
+        "message": "Result details extracted. Verify the preview; nothing has been stored yet."
+    })
+    return result
 
 @app.post("/api/student/result")
 async def student_result_request(payload: dict):
