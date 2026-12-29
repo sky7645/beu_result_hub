@@ -1,34 +1,47 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>BEU Result Hub</title><link rel="stylesheet" href="/static/styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#102344">
+  <title>BEU Result Hub</title>
+  <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<header class="top"><div class="brand">BEU <span>RESULT HUB</span></div><div class="tag">COLLEGE-WISE RESULT WORKSPACE</div></header>
-<main>
-<section class="hero"><p class="eyebrow">BIHAR ENGINEERING UNIVERSITY</p><h1>College results,<br><em>organized in one place.</em></h1><p class="intro">A simple workspace to prepare and organize authorized college result data.</p></section>
-<section class="panel">
-  <div class="panel-head"><div><p class="eyebrow">UNIVERSITY-WIDE WORKSPACE</p><h2>All 38 Government Engineering Colleges</h2></div><span class="status">MVP PREVIEW</span></div>
-  <div class="facts"><div><small>COLLEGE</small><select id="collegeSelector"><option value="all">All 38 colleges</option><option value="1">Shri Phanishwar Nath Renu Engineering College, Araria</option><option value="2">Government Engineering College, Arwal</option><option value="3">Government Engineering College, Aurangabad</option><option value="4">Government Engineering College, Banka</option><option value="5">Rashtrakavi Ramdhari Singh Dinkar College of Engineering, Begusarai</option><option value="6">Bhagalpur College of Engineering, Bhagalpur</option><option value="7">Government Engineering College, Bhojpur</option><option value="8">Government Engineering College, Buxar</option><option value="9">Darbhanga College of Engineering, Darbhanga</option><option value="10">Motihari College of Engineering, Motihari</option><option value="11">Gaya College of Engineering, Gaya</option><option value="12">Government Engineering College, Gopalganj</option><option value="13">Government Engineering College, Jamui</option><option value="14">Government Engineering College, Jehanabad</option><option value="15">Government Engineering College, Kaimur</option><option value="16">Katihar Engineering College, Katihar</option><option value="17">Government Engineering College, Khagaria</option><option value="18">Government Engineering College, Kishanganj</option><option value="19">Government Engineering College, Lakhisarai</option><option value="20">B. P. Mandal College of Engineering, Madhepura</option><option value="21">Government Engineering College, Madhubani</option><option value="22">Government Engineering College, Munger</option><option value="23">Muzaffarpur Institute of Technology, Muzaffarpur</option><option value="24">Nalanda College of Engineering, Chandi</option><option value="25">Government Engineering College, Nawada</option><option value="26">Bakhtiyarpur College of Engineering, Patna</option><option value="27">Purnea College of Engineering, Purnea</option><option value="28">Sershah Engineering College, Sasaram</option><option value="29">Saharsa College of Engineering, Saharsa</option><option value="30">Government Engineering College, Samastipur</option><option value="31">Lok Nayak Jai Prakash Institute of Technology, Chapra</option><option value="32">Government Engineering College, Sheikhpura</option><option value="33">Government Engineering College, Sheohar</option><option value="34">Sitamarhi Institute of Technology, Sitamarhi</option><option value="35">Government Engineering College, Siwan</option><option value="36">Supaul College of Engineering, Supaul</option><option value="37">Government Engineering College, Vaishali</option><option value="38">Government Engineering College, West Champaran</option></select></div><div><small>BATCH</small><select id="batch"><option>2024–2028</option><option>2023–2027</option><option>2025–2029</option><option>2026–2030</option></select></div><div><small>SEMESTER</small><select id="semester"><option>3</option><option>1</option><option>2</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div><div><small>EXAM</small><select id="exam"><option>Regular</option><option>Backlog</option></select></div></div>
-  <div class="notice"><strong>Result portal not connected</strong><p>This prototype does not scrape BEU or bypass any access controls. Use only a roster or result CSV that you are authorized to process.</p></div>
-  <h3>Prepare a registration list</h3><p class="muted">Upload a CSV with a <code>registration_number</code> column. The checker applies the general 11-digit BEU registration-number shape (YYBBBCCCXXX) only; it does not confirm that BEU issued the number or verify a result.</p>
-  <div class="upload"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="previewBtn">Validate CSV</button><button id="exportBtn" class="secondary">Download Excel</button></div>
-  <p id="message" role="status" aria-live="polite"></p><div id="result" class="result" hidden></div>
-  <div class="notice"><strong>Live official result lookup</strong><p>Choose a published examination and open the matching official BEU result page. Enter your registration number there and complete any CAPTCHA yourself if the portal requests it. BEU controls the result display; this site does not bypass verification or collect your portal credentials.</p></div>
-  <h3>Check a result on BEU</h3>
-  <div class="admin-fields"><input id="lookupReg" inputmode="numeric" maxlength="11" placeholder="Your 11-digit registration number"><select id="lookupExam"><option value="https://beu-bih.ac.in/result-two/B.Tech%203rd%20Semester%20Examination%202025?d=eyJzZW1lc3RlciI6Mywic2Vzc2lvbiI6IjIwMjUiLCJleGFtX2hlbGQiOiJBcHJpbC8yMDI2IiwiZXhhbV9pZCI6IjI1MDEwMyJ9">B.Tech 3rd Semester 2025 (Batch 2024–28)</option><option value="https://beu-bih.ac.in/result-one">All published examinations (BEU result index)</option></select></div>
-  <div class="upload"><button id="openOfficialResult">Continue to official BEU result</button><button id="copyLookupReg" class="secondary">Copy registration number</button></div>
-  <p id="lookupMessage" role="status" aria-live="polite"></p>
-  <div class="notice secure"><strong>Authorized result-file processing</strong><p>Upload an official result CSV/XLSX only if you are authorized. Admin token is required; configure ADMIN_API_KEY in Render before using this section.</p></div>
-  <h3>Generate college result reports</h3>
-  <p class="muted">Result files must include: registration_number, student_name, branch, subject_code, subject_name, internal_marks, external_marks, total_marks, grade, result_status, consent_given, consent_timestamp, consent_version.</p>
-  <div class="consent-note"><strong>Student consent is mandatory</strong><p>Before a student's result is included, obtain their clear, voluntary agreement. Each row must record consent_given as YES, the consent timestamp (ISO 8601), and consent_version as 1.0. Do not upload a student's result without consent. This check verifies the supplied consent fields; it does not independently prove who gave consent.</p></div>
-  <div class="admin-fields"><input id="adminToken" type="password" placeholder="Admin token (not stored)"><input id="resultFile" type="file" accept=".csv,.xlsx"></div>
-  <label class="consent-check"><input id="consentConfirm" type="checkbox"> I confirm that every student in this file has separately and voluntarily consented, and that the consent details are recorded in the file.</label>
-  <div class="upload"><button id="resultPreviewBtn">Preview results</button><button id="xlsxBtn" class="secondary">Download results Excel</button><button id="pdfBtn" class="secondary">Download results PDF</button></div>
-  <p id="resultMessage" role="status" aria-live="polite"></p><div id="resultSummary" class="result" hidden></div>
-  <p class="footnote">*College directory is based on BEU's affiliated-institutes page. Confirm college codes with BEU before relying on code-based filtering. Independent student project; not an official BEU service.</p>
-</section>
-</main><footer>BEU RESULT HUB · EARLY DEVELOPMENT BUILD</footer><script src="/static/app.js"></script>
-</body></html>
+  <header class="top">
+    <a class="brand" href="/">BEU <span>RESULT HUB</span></a>
+    <span class="tag">STUDENT RESULT PORTAL</span>
+  </header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">BIHAR ENGINEERING UNIVERSITY</p>
+      <h1>Your result.<br><em>One simple search.</em></h1>
+      <p class="intro">Enter your BEU registration number to get started.</p>
+    </section>
+    <section class="panel" aria-labelledby="lookup-title">
+      <p class="eyebrow">RESULT SEARCH</p>
+      <h2 id="lookup-title">Enter registration number</h2>
+      <form id="resultForm">
+        <label for="registrationNumber">BEU registration number</label>
+        <input id="registrationNumber" name="registration_number" inputmode="numeric"
+          autocomplete="off" maxlength="11" pattern="[0-9]{11}"
+          placeholder="Enter your 11-digit registration number" required>
+        <label class="consent">
+          <input id="studentConsent" type="checkbox" required>
+          <span>I voluntarily agree to let BEU Result Hub process and store my result for subject-wise records and college/branch reports. I understand I can request deletion of my stored result.</span>
+        </label>
+        <button id="getResult" type="submit">Get my result</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <div class="downloads" id="downloads" hidden>
+        <p>Your result is ready.</p>
+        <a id="excelDownload" href="#">Download Excel</a>
+        <a id="pdfDownload" href="#">Download PDF</a>
+      </div>
+      <p class="privacy">Your result should only be processed after you give consent. BEU Result Hub is an independent student project, not an official BEU website.</p>
+    </section>
+  </main>
+  <footer>BEU RESULT HUB</footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>
