@@ -186,6 +186,24 @@ def pdf_bytes(rows):
     output.seek(0)
     return output
 
+@app.post("/api/student/result")
+async def student_result_request(payload: dict):
+    registration_number = str(payload.get("registration_number", "")).strip()
+    consent = payload.get("consent") is True
+    consent_version = str(payload.get("consent_version", "")).strip()
+    if not REGISTRATION_PATTERN.fullmatch(registration_number):
+        raise HTTPException(400, "Enter a valid 11-digit registration number.")
+    if not consent:
+        raise HTTPException(400, "Student consent is required.")
+    if consent_version != "1.0":
+        raise HTTPException(400, "Please accept the current consent statement.")
+    # No approved BEU result API or integration is configured yet.
+    # Do not store registration numbers or claim a result has been retrieved.
+    raise HTTPException(
+        501,
+        "Automatic BEU result retrieval is not connected yet. Your registration number and consent were not stored. Result retrieval and automatic Excel/PDF generation will be enabled after an approved BEU connection or student-mediated result import is implemented."
+    )
+
 @app.post("/api/results/preview")
 async def preview(file: UploadFile = File(...)):
     rows, invalid = await read_registration_csv(file)
