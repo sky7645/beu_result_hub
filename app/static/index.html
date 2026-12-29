@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102344"><title>BEU Result Hub</title><link rel="stylesheet" href="/static/styles.css"></head>
 <body><header class="top"><a class="brand" href="/">BEU <span>RESULT HUB</span></a><span class="tag">STUDENT RESULT PORTAL</span></header>
-<main><section class="hero"><p class="eyebrow">BIHAR ENGINEERING UNIVERSITY</p><h1>Your result.<br><em>One simple process.</em></h1><p class="intro">Enter your details, upload your BEU result PDF and verify the extracted information.</p></section>
+<main><section class="hero"><p class="eyebrow">BIHAR ENGINEERING UNIVERSITY</p><h1>Your result.<br><em>One simple process.</em></h1><p class="intro">Enter your details, open the official BEU result portal, download your result PDF and upload it here for review.</p></section>
 <section class="panel"><p class="eyebrow">RESULT SUBMISSION</p><h2>Student details</h2>
 <form id="resultForm">
 <label for="registrationNumber">BEU registration number</label><input id="registrationNumber" name="registration_number" inputmode="numeric" autocomplete="off" maxlength="11" pattern="[0-9]{11}" placeholder="11-digit registration number" required>
+<div class="official-step"><p><strong>Step 1 — Check your result on the official BEU website</strong></p><p class="hint">Enter your 11-digit registration number above, then open the official BEU result page in a new tab. Select your examination, enter the same registration number there and download your result PDF.</p><button id="openBeu" type="button">Open official BEU result portal ↗</button><p class="hint">BEU Result Hub is independent. Your registration number is not automatically transferred to BEU, and we cannot read the result page directly.</p></div>
 <label for="college">College</label><select id="college" required><option value="">Select your college</option></select>
 <label for="branch">Branch</label><input id="branch" required placeholder="e.g. Computer Science and Engineering">
-<label for="resultPdf">BEU result PDF</label><input id="resultPdf" type="file" accept="application/pdf,.pdf" required>
+<label for="resultPdf">Step 2 — Upload the BEU result PDF</label><input id="resultPdf" type="file" accept="application/pdf,.pdf" required>
 <p class="hint">The website will try to extract your name and semester from this PDF. Check both in the preview.</p>
 <h3>Subject-wise details</h3><p class="hint">Enter one subject per line: Subject code | Subject name | Total marks | Grade</p>
 <textarea id="subjects" rows="5" placeholder="CS101 | Mathematics-I | 78 | A&#10;CS102 | Physics | 72 | B+" required></textarea>
