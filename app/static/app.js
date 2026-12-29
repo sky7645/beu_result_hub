@@ -74,3 +74,36 @@ async function resultAction(path, button, download) {
 document.getElementById("resultPreviewBtn").addEventListener("click", e=>resultAction("/api/results/result-preview",e.currentTarget,false));
 document.getElementById("xlsxBtn").addEventListener("click", e=>resultAction("/api/results/export-results.xlsx",e.currentTarget,true));
 document.getElementById("pdfBtn").addEventListener("click", e=>resultAction("/api/results/export-results.pdf",e.currentTarget,true));
+
+
+// Official BEU lookup handoff: the user completes any portal verification themselves.
+const lookupReg = document.getElementById("lookupReg");
+const lookupExam = document.getElementById("lookupExam");
+const lookupMessage = document.getElementById("lookupMessage");
+document.getElementById("openOfficialResult").addEventListener("click", () => {
+  const reg = lookupReg.value.trim();
+  if (!/^\\d{11}$/.test(reg)) {
+    lookupMessage.textContent = "Enter an 11-digit registration number.";
+    return;
+  }
+  const target = lookupExam.value;
+  if (!target.startsWith("https://beu-bih.ac.in/")) {
+    lookupMessage.textContent = "The selected result link is not an approved BEU destination.";
+    return;
+  }
+  window.open(target, "_blank", "noopener,noreferrer");
+  lookupMessage.textContent = "BEU result page opened. Enter your registration number on BEU and complete any verification requested there.";
+});
+document.getElementById("copyLookupReg").addEventListener("click", async () => {
+  const reg = lookupReg.value.trim();
+  if (!/^\\d{11}$/.test(reg)) {
+    lookupMessage.textContent = "Enter an 11-digit registration number first.";
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(reg);
+    lookupMessage.textContent = "Registration number copied. Paste it into the official BEU page.";
+  } catch {
+    lookupMessage.textContent = "Clipboard access unavailable. You can copy the number manually.";
+  }
+});
