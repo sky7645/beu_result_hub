@@ -1,20 +1,42 @@
-const form=document.getElementById("resultForm"), statusText=document.getElementById("status"), submitButton=document.getElementById("getResult");
-const collegeSelect=document.getElementById("college");
+const form=document.getElementById("resultForm");
+const statusText=document.getElementById("status");
+const submitButton=document.getElementById("getResult");
 const BEU_RESULT_URL="https://beu-bih.ac.in/result-one";
 document.getElementById("openBeu").addEventListener("click",()=>{
   const reg=document.getElementById("registrationNumber").value.trim();
-  if(!/^\\d{11}$/.test(reg)){
-    statusText.textContent="Enter your 11-digit BEU registration number first.";
-    document.getElementById("registrationNumber").focus();
-    return;
-  }
-  // Open directly from the click handler so browser popup blockers do not block it.
+  if(!/^\d{11}$/.test(reg)){statusText.textContent="Enter your 11-digit BEU registration number first.";document.getElementById("registrationNumber").focus();return;}
   window.open(BEU_RESULT_URL,"_blank","noopener,noreferrer");
-  statusText.textContent="BEU's official result page opened in a new tab. Enter the same registration number there, check your result and download its PDF.";
+  statusText.textContent="Enter the same registration number on BEU's website, download the result PDF, then upload it here.";
 });
-fetch("/api/config").then(r=>r.json()).then(c=>{(c.colleges||[]).forEach(name=>{const o=document.createElement("option");o.value=name;o.textContent=name;collegeSelect.appendChild(o);});}).catch(()=>{});
-form.addEventListener("submit",async e=>{e.preventDefault();const reg=document.getElementById("registrationNumber").value.trim(),file=document.getElementById("resultPdf").files[0];if(!/^\\d{11}$/.test(reg)){statusText.textContent="Enter a valid 11-digit registration number.";return;}if(!file){statusText.textContent="Upload your BEU result PDF.";return;}if(!document.getElementById("studentConsent").checked){statusText.textContent="Consent is required.";return;}
-const rows=document.getElementById("subjects").value.split(/\\r?\\n/).map(line=>line.split("|").map(x=>x.trim())).filter(x=>x.length>1).map(x=>({code:x[0],name:x[1],total:x[2],grade:x[3]}));if(rows.some(x=>!x.code||!x.name||!x.total||!x.grade)){statusText.textContent="Each subject line must contain code, name, total marks and grade separated by |.";return;}
-const data=new FormData();data.append("registration_number",reg);data.append("college",collegeSelect.value);data.append("branch",document.getElementById("branch").value.trim());data.append("sgpa",document.getElementById("sgpa").value);data.append("subjects",JSON.stringify(rows));data.append("consent","yes");data.append("consent_version","1.0");data.append("result_pdf",file);
-submitButton.disabled=true;statusText.textContent="Reading your result PDF…";document.getElementById("preview").hidden=true;
-try{const r=await fetch("/api/student/preview",{method:"POST",body:data}),p=await r.json();if(!r.ok)throw new Error(p.detail||"Could not process the PDF.");const details=document.getElementById("previewDetails");details.replaceChildren();[["Student name",p.student_name||"Not detected — check PDF layout"],["Semester",p.semester||"Not detected — check PDF layout"],["Registration number",p.registration_number],["College",p.college],["Branch",p.branch],["SGPA",p.sgpa],["Subjects entered",String(p.subjects.length)]].forEach(([k,v])=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v;details.append(dt,dd);});document.getElementById("preview").hidden=false;statusText.textContent=p.message+" "+p.extraction_note;}catch(err){statusText.textContent=err.message;}finally{submitButton.disabled=false;}});
+form.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const reg=document.getElementById("registrationNumber").value.trim();
+  const file=document.getElementById("resultPdf").files[0];
+  if(!/^\d{11}$/.test(reg)){statusText.textContent="Enter a valid 11-digit registration number.";return;}
+  if(!file){statusText.textContent="Upload your BEU result PDF.";return;}
+  if(!document.getElementById("studentConsent").checked){statusText.textContent="Consent is required.";return;}
+  const data=new FormData();
+  data.append("registration_number",reg);
+  data.append("consent","yes");
+  data.append("consent_version","1.0");
+  data.append("result_pdf",file);
+  submitButton.disabled=true;statusText.textContent="Extracting student details, subjects, marks and SGPA from your PDF…";
+  document.getElementById("preview").hidden=true;
+  try{
+    const r=await fetch("/api/student/preview",{method:"POST",body:data});
+    const p=await r.json();
+    if(!r.ok)throw new Error(p.detail||"Could not process the PDF.");
+    const details=document.getElementById("previewDetails");details.replaceChildren();
+    [["Student name",p.student_name],["Registration number",p.registration_number],["College",p.college],["Branch",p.branch],["Semester",p.semester],["SGPA",p.sgpa||"Not found"],["Current CGPA",p.cgpa||"Not found"],["Result",p.result_status||"Not found"]].forEach(([k,v])=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=k;dd.textContent=v??"";details.append(dt,dd);});
+    const table=document.createElement("table");table.className="extracted-subjects";
+    const headers=["Subject code","Subject name","ESE","IA","Total","Grade","Credit"];
+    const thead=document.createElement("thead"),trh=document.createElement("tr");
+    headers.forEach(h=>{const th=document.createElement("th");th.textContent=h;trh.append(th);});thead.append(trh);table.append(thead);
+    const tbody=document.createElement("tbody");
+    p.subjects.forEach(s=>{const tr=document.createElement("tr");[s.code,s.name,s.external_marks,s.internal_marks,s.total_marks,s.grade,s.credit].forEach(v=>{const td=document.createElement("td");td.textContent=v??"";tr.append(td);});tbody.append(tr);});
+    table.append(tbody);details.after(table);
+    document.getElementById("preview").hidden=false;
+    statusText.textContent=p.message+" "+p.extraction_note;
+  }catch(err){statusText.textContent=err.message;}
+  finally{submitButton.disabled=false;}
+});
