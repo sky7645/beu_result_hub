@@ -49,6 +49,8 @@ const resultSummary = document.getElementById("resultSummary");
 async function resultAction(path, button, download) {
   const file = resultFile.files && resultFile.files[0];
   if (!file) { resultMessage.textContent = "Choose an authorized CSV or XLSX result file."; return; }
+  const consentConfirm = document.getElementById("consentConfirm");
+  if (!consentConfirm.checked) { resultMessage.textContent = "Confirm that every student has given consent before processing this file."; return; }
   const token = adminToken.value.trim();
   if (!token) { resultMessage.textContent = "Enter the admin token configured by the site administrator."; return; }
   const form = new FormData(); form.append("file", file);
