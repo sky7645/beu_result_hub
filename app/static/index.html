@@ -22,8 +22,10 @@
   <p id="lookupMessage" role="status" aria-live="polite"></p>
   <div class="notice secure"><strong>Authorized result-file processing</strong><p>Upload an official result CSV/XLSX only if you are authorized. Admin token is required; configure ADMIN_API_KEY in Render before using this section.</p></div>
   <h3>Generate college result reports</h3>
-  <p class="muted">Required columns: registration_number, student_name, branch, subject_code, subject_name, internal_marks, external_marks, total_marks, grade, result_status</p>
+  <p class="muted">Result files must include: registration_number, student_name, branch, subject_code, subject_name, internal_marks, external_marks, total_marks, grade, result_status, consent_given, consent_timestamp, consent_version.</p>
+  <div class="consent-note"><strong>Student consent is mandatory</strong><p>Before a student's result is included, obtain their clear, voluntary agreement. Each row must record consent_given as YES, the consent timestamp (ISO 8601), and consent_version as 1.0. Do not upload a student's result without consent. This check verifies the supplied consent fields; it does not independently prove who gave consent.</p></div>
   <div class="admin-fields"><input id="adminToken" type="password" placeholder="Admin token (not stored)"><input id="resultFile" type="file" accept=".csv,.xlsx"></div>
+  <label class="consent-check"><input id="consentConfirm" type="checkbox"> I confirm that every student in this file has separately and voluntarily consented, and that the consent details are recorded in the file.</label>
   <div class="upload"><button id="resultPreviewBtn">Preview results</button><button id="xlsxBtn" class="secondary">Download results Excel</button><button id="pdfBtn" class="secondary">Download results PDF</button></div>
   <p id="resultMessage" role="status" aria-live="polite"></p><div id="resultSummary" class="result" hidden></div>
   <p class="footnote">*College directory is based on BEU's affiliated-institutes page. Confirm college codes with BEU before relying on code-based filtering. Independent student project; not an official BEU service.</p>
