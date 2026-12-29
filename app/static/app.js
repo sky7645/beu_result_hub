@@ -107,3 +107,16 @@ document.getElementById("copyLookupReg").addEventListener("click", async () => {
     lookupMessage.textContent = "Clipboard access unavailable. You can copy the number manually.";
   }
 });
+
+
+// University-wide college selector: reflects the chosen scope in the workspace.
+const collegeSelector = document.getElementById("collegeSelector");
+const workspaceHeading = document.querySelector(".panel-head h2");
+if (collegeSelector && workspaceHeading) {
+  collegeSelector.addEventListener("change", () => {
+    const selected = collegeSelector.options[collegeSelector.selectedIndex];
+    workspaceHeading.textContent = collegeSelector.value === "all"
+      ? "All 38 Government Engineering Colleges"
+      : selected.text;
+  });
+}
