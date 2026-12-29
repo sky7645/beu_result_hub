@@ -59,11 +59,11 @@ def health():
 def config():
     return {
         "college": "Saharsa College of Engineering",
-        "college_code": "132",
+        "college_code": "132",\n        "registration_pattern": "241531320XX (working pattern supplied for SCE 2024 batch, CSE-DS)",
         "college_code_source": "BEU examination-centre listing",
         "batch": "2024-2028",
         "semesters": list(range(1, 9)),
-        "source_status": "official_portal_manual_only",
+        "source_status": "official_portal_manual_only",\n        "registration_validation": "SCE 2024 CSE-DS pattern only; confirm each registration number against official records",
         "result_source": "https://beu-bih.ac.in/result-one",
         "notice": "No public bulk API or authorized bulk connector has been established. Upload only result files you are authorized to process."
     }
