@@ -19,7 +19,7 @@ _request_times = defaultdict(deque)
 
 # Working format supplied for SCE 2024 CSE-DS: 24|153|132|0XX.
 # Shape validation only; this does not prove BEU issued the number.
-REGISTRATION_PATTERN = re.compile(r"^24153132\d{3}$")
+REGISTRATION_PATTERN = re.compile(r"^241531320\d{2}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 RESULT_COLUMNS = ["registration_number", "student_name", "branch", "subject_code",
                   "subject_name", "internal_marks", "external_marks", "total_marks",
