@@ -82,7 +82,7 @@ const lookupExam = document.getElementById("lookupExam");
 const lookupMessage = document.getElementById("lookupMessage");
 document.getElementById("openOfficialResult").addEventListener("click", () => {
   const reg = lookupReg.value.trim();
-  if (!/^\\d{11}$/.test(reg)) {
+  if (!/^\d{11}$/.test(reg)) {
     lookupMessage.textContent = "Enter an 11-digit registration number.";
     return;
   }
@@ -96,7 +96,7 @@ document.getElementById("openOfficialResult").addEventListener("click", () => {
 });
 document.getElementById("copyLookupReg").addEventListener("click", async () => {
   const reg = lookupReg.value.trim();
-  if (!/^\\d{11}$/.test(reg)) {
+  if (!/^\d{11}$/.test(reg)) {
     lookupMessage.textContent = "Enter an 11-digit registration number first.";
     return;
   }
