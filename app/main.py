@@ -1,3 +1,5 @@
+        "registration_validation": "Format check only; confirm every issued number against official BEU records",
+        "registration_pattern": "24 | 153 | 132 | 0XX (working SCE 2024 CSE-DS pattern)",
 from io import BytesIO, StringIO
 import csv
 import hmac
@@ -40,7 +42,7 @@ def audit_upload(request: Request, action: str, count: int, skipped: int):
     audit.info("upload_processed action=%s ip=%s rows=%d invalid_rows=%d", action, client, count, skipped)
 
 
-REGISTRATION_PATTERN = re.compile(r"^\d{11}$")
+REGISTRATION_PATTERN = re.compile(r"^241531320\d{2}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 RESULT_COLUMNS = ["registration_number", "student_name", "branch", "subject_code",
                   "subject_name", "internal_marks", "external_marks", "total_marks",
@@ -59,11 +61,9 @@ def health():
 def config():
     return {
         "college": "Saharsa College of Engineering",
-        "college_code": "132",\n        "registration_pattern": "241531320XX (working pattern supplied for SCE 2024 batch, CSE-DS)",
         "college_code_source": "BEU examination-centre listing",
         "batch": "2024-2028",
         "semesters": list(range(1, 9)),
-        "source_status": "official_portal_manual_only",\n        "registration_validation": "SCE 2024 CSE-DS pattern only; confirm each registration number against official records",
         "result_source": "https://beu-bih.ac.in/result-one",
         "notice": "No public bulk API or authorized bulk connector has been established. Upload only result files you are authorized to process."
     }
