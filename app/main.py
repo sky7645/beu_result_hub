@@ -50,6 +50,11 @@ def home():
     with open("app/static/index.html", encoding="utf-8") as f:
         return f.read()
 
+@app.get("/admin", response_class=HTMLResponse)
+def admin_dashboard():
+    with open("app/static/admin.html", encoding="utf-8") as f:
+        return f.read()
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "BEU Result Hub", "version": app.version}
