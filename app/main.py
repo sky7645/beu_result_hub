@@ -11,7 +11,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 app = FastAPI(title="BEU Result Hub", version="0.2.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
-REGISTRATION_PATTERN = re.compile(r"^\\d{11}$")
+REGISTRATION_PATTERN = re.compile(r"^\d{11}$")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 @app.get("/", response_class=HTMLResponse)
