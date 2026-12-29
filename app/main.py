@@ -3,6 +3,10 @@ import csv
 import hmac
 import os
 import re
+import time
+import logging
+from collections import defaultdict, deque
+from fastapi import Request
 
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -16,6 +20,25 @@ from reportlab.lib.styles import getSampleStyleSheet
 
 app = FastAPI(title="BEU Result Hub", version="0.3.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+logging.basicConfig(level=logging.INFO)
+audit = logging.getLogger("beu_result_hub.audit")
+_request_times = defaultdict(deque)
+
+def enforce_rate_limit(request: Request, limit=12, window=60):
+    now = time.monotonic()
+    key = request.client.host if request.client else "unknown"
+    events = _request_times[key]
+    while events and now - events[0] > window:
+        events.popleft()
+    if len(events) >= limit:
+        audit.warning("rate_limit_rejected ip=%s path=%s", key, request.url.path)
+        raise HTTPException(429, "Too many requests. Please wait one minute.")
+    events.append(now)
+
+def audit_upload(request: Request, action: str, count: int, skipped: int):
+    client = request.client.host if request.client else "unknown"
+    audit.info("upload_processed action=%s ip=%s rows=%d invalid_rows=%d", action, client, count, skipped)
+
 
 REGISTRATION_PATTERN = re.compile(r"^\d{11}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
