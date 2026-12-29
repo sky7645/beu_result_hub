@@ -1,4 +1,5 @@
 from io import BytesIO, StringIO
+import json
 import csv, hmac, logging, os, re, time
 from collections import defaultdict, deque
 from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
@@ -10,8 +11,9 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
+from pypdf import PdfReader
 
-app = FastAPI(title="BEU Result Hub", version="0.4.1")
+app = FastAPI(title="BEU Result Hub", version="0.5.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 logging.basicConfig(level=logging.INFO)
 audit = logging.getLogger("beu_result_hub.audit")
@@ -185,6 +187,82 @@ def pdf_bytes(rows):
     doc.build(elements)
     output.seek(0)
     return output
+
+
+def extract_pdf_identity(raw: bytes):
+    try:
+        reader = PdfReader(BytesIO(raw))
+        if reader.is_encrypted:
+            raise HTTPException(400, "This PDF is password-protected. Upload an unlocked result PDF.")
+        text = "\\n".join(page.extract_text() or "" for page in reader.pages[:8])
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "Could not read this PDF. Please upload the original BEU result PDF.")
+    if not text.strip():
+        raise HTTPException(422, "No selectable text was found. This may be a scanned PDF; OCR support is not enabled yet.")
+    normalized = re.sub(r"[ \\t]+", " ", text)
+    name = ""
+    patterns = [
+        r"(?:Student\\s*Name|Name of Student|Candidate Name)\\s*[:.-]\\s*([A-Z][A-Z .'-]{2,})",
+        r"(?:Name)\\s*[:.-]\\s*([A-Z][A-Z .'-]{2,})"
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, normalized, re.I)
+        if match:
+            name = re.split(r"\\s{2,}|Father|Mother|Registration|Roll|Course|Branch", match.group(1), maxsplit=1, flags=re.I)[0].strip(" :-")
+            if name:
+                break
+    semester_match = re.search(r"(?:(\\d{1,2})(?:st|nd|rd|th)?\\s*Semester|Semester\\s*[:.-]?\\s*(\\d{1,2}))", normalized, re.I)
+    semester = next((g for g in semester_match.groups() if g), "") if semester_match else ""
+    return {"student_name": name, "semester": semester, "text_detected": True,
+            "extraction_note": "Please verify extracted name and semester against the uploaded BEU PDF. Extraction depends on the PDF layout."}
+
+@app.post("/api/student/preview")
+async def student_result_preview(
+    registration_number: str = Form(...),
+    college: str = Form(...),
+    branch: str = Form(...),
+    sgpa: str = Form(...),
+    subjects: str = Form(...),
+    consent: str = Form(...),
+    consent_version: str = Form(...),
+    result_pdf: UploadFile = File(...)
+):
+    if not REGISTRATION_PATTERN.fullmatch(registration_number.strip()):
+        raise HTTPException(400, "Enter a valid 11-digit registration number.")
+    if consent.lower() not in ("yes", "true", "1"):
+        raise HTTPException(400, "Student consent is required before processing this result.")
+    if consent_version != "1.0":
+        raise HTTPException(400, "Please accept the current consent statement.")
+    if not college.strip() or not branch.strip():
+        raise HTTPException(400, "Enter your college and branch.")
+    try:
+        sgpa_value = float(sgpa)
+        if not 0 <= sgpa_value <= 10:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(400, "Enter a valid SGPA between 0 and 10.")
+    raw = await read_upload(result_pdf)
+    if not (result_pdf.filename or "").lower().endswith(".pdf") or not raw.startswith(b"%PDF"):
+        raise HTTPException(400, "Upload a valid BEU result PDF.")
+    identity = extract_pdf_identity(raw)
+    try:
+        subject_rows = json.loads(subjects)
+        if not isinstance(subject_rows, list) or not subject_rows:
+            raise ValueError()
+        for subject in subject_rows:
+            if not all(str(subject.get(k, "")).strip() for k in ("code", "name", "total", "grade")):
+                raise ValueError()
+    except (ValueError, TypeError, json.JSONDecodeError, AttributeError):
+        raise HTTPException(400, "Enter subjects as valid subject rows with code, name, total and grade.")
+    # Preview only: do not persist student data until durable database storage is configured.
+    return {"status": "preview_ready", "student_name": identity["student_name"],
+            "semester": identity["semester"], "registration_number": registration_number.strip(),
+            "college": college.strip(), "branch": branch.strip(), "sgpa": sgpa_value,
+            "subjects": subject_rows, "extraction_note": identity["extraction_note"],
+            "storage_status": "not_saved",
+            "message": "Review the extracted details. Nothing has been stored yet."}
 
 @app.post("/api/student/result")
 async def student_result_request(payload: dict):
