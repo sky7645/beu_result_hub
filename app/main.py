@@ -17,9 +17,9 @@ logging.basicConfig(level=logging.INFO)
 audit = logging.getLogger("beu_result_hub.audit")
 _request_times = defaultdict(deque)
 
-# Working format supplied for SCE 2024 CSE-DS: 24|153|132|0XX.
-# Shape validation only; this does not prove BEU issued the number.
-REGISTRATION_PATTERN = re.compile(r"^241531320\d{2}$")
+# General B.Tech registration-number shape: 11 digits (YYBBBCCCXXX).
+# This checks format only; it does not verify admission, college, or result.
+REGISTRATION_PATTERN = re.compile(r"^\d{11}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 RESULT_COLUMNS = ["registration_number", "student_name", "branch", "subject_code",
                   "subject_name", "internal_marks", "external_marks", "total_marks",
@@ -53,14 +53,15 @@ def health():
 @app.get("/api/config")
 def config():
     return {
-        "college": "Saharsa College of Engineering",
-        "college_code": "132",
-        "college_code_status": "working value; verify with BEU",
-        "batch": "2024-2028",
-        "branch": "CSE (Data Science)",
-        "branch_code": "153",
-        "registration_pattern": "24 | 153 | 132 | 0XX",
-        "registration_validation": "Shape check only; not proof of an issued registration number",
+        "scope": "BEU university-wide workspace",
+        "college_count": 38,
+        "college_list_source": "https://beu-bih.ac.in/Affiliation",
+        "colleges": ["Shri Phanishwar Nath Renu Engineering College, Araria","Government Engineering College, Arwal","Government Engineering College, Aurangabad","Government Engineering College, Banka","Rashtrakavi Ramdhari Singh Dinkar College of Engineering, Begusarai","Bhagalpur College of Engineering, Bhagalpur","Government Engineering College, Bhojpur","Government Engineering College, Buxar","Darbhanga College of Engineering, Darbhanga","Motihari College of Engineering, Motihari","Gaya College of Engineering, Gaya","Government Engineering College, Gopalganj","Government Engineering College, Jamui","Government Engineering College, Jehanabad","Government Engineering College, Kaimur","Katihar Engineering College, Katihar","Government Engineering College, Khagaria","Government Engineering College, Kishanganj","Government Engineering College, Lakhisarai","B. P. Mandal College of Engineering, Madhepura","Government Engineering College, Madhubani","Government Engineering College, Munger","Muzaffarpur Institute of Technology, Muzaffarpur","Nalanda College of Engineering, Chandi","Government Engineering College, Nawada","Bakhtiyarpur College of Engineering, Patna","Purnea College of Engineering, Purnea","Sershah Engineering College, Sasaram","Saharsa College of Engineering, Saharsa","Government Engineering College, Samastipur","Lok Nayak Jai Prakash Institute of Technology, Chapra","Government Engineering College, Sheikhpura","Government Engineering College, Sheohar","Sitamarhi Institute of Technology, Sitamarhi","Government Engineering College, Siwan","Supaul College of Engineering, Supaul","Government Engineering College, Vaishali","Government Engineering College, West Champaran"],
+        "college_codes_status": "Not hardcoded; confirm each code against an authoritative BEU source before using it for filtering.",
+        "batch": "Selectable by user",
+        "branch": "Selectable by user",
+        "registration_pattern": "YYBBBCCCXXX (11 digits)",
+        "registration_validation": "11-digit shape check only; does not verify an issued registration number, college, or student.",
         "semesters": list(range(1, 9)),
         "source_status": "manual_authorized_upload_only",
         "result_source": "https://beu-bih.ac.in/result-one",
