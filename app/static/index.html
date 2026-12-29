@@ -1,47 +1,17 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#102344">
-  <title>BEU Result Hub</title>
-  <link rel="stylesheet" href="/static/styles.css">
-</head>
-<body>
-  <header class="top">
-    <a class="brand" href="/">BEU <span>RESULT HUB</span></a>
-    <span class="tag">STUDENT RESULT PORTAL</span>
-  </header>
-  <main>
-    <section class="hero">
-      <p class="eyebrow">BIHAR ENGINEERING UNIVERSITY</p>
-      <h1>Your result.<br><em>One simple search.</em></h1>
-      <p class="intro">Enter your BEU registration number to get started.</p>
-    </section>
-    <section class="panel" aria-labelledby="lookup-title">
-      <p class="eyebrow">RESULT SEARCH</p>
-      <h2 id="lookup-title">Enter registration number</h2>
-      <form id="resultForm">
-        <label for="registrationNumber">BEU registration number</label>
-        <input id="registrationNumber" name="registration_number" inputmode="numeric"
-          autocomplete="off" maxlength="11" pattern="[0-9]{11}"
-          placeholder="Enter your 11-digit registration number" required>
-        <label class="consent">
-          <input id="studentConsent" type="checkbox" required>
-          <span>I voluntarily agree to let BEU Result Hub process and store my result for subject-wise records and college/branch reports. I understand I can request deletion of my stored result.</span>
-        </label>
-        <button id="getResult" type="submit">Get my result</button>
-      </form>
-      <p id="status" role="status" aria-live="polite"></p>
-      <div class="downloads" id="downloads" hidden>
-        <p>Your result is ready.</p>
-        <a id="excelDownload" href="#">Download Excel</a>
-        <a id="pdfDownload" href="#">Download PDF</a>
-      </div>
-      <p class="privacy">Your result should only be processed after you give consent. BEU Result Hub is an independent student project, not an official BEU website.</p>
-    </section>
-  </main>
-  <footer>BEU RESULT HUB</footer>
-  <script src="/static/app.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102344"><title>BEU Result Hub</title><link rel="stylesheet" href="/static/styles.css"></head>
+<body><header class="top"><a class="brand" href="/">BEU <span>RESULT HUB</span></a><span class="tag">STUDENT RESULT PORTAL</span></header>
+<main><section class="hero"><p class="eyebrow">BIHAR ENGINEERING UNIVERSITY</p><h1>Your result.<br><em>One simple process.</em></h1><p class="intro">Enter your details, upload your BEU result PDF and verify the extracted information.</p></section>
+<section class="panel"><p class="eyebrow">RESULT SUBMISSION</p><h2>Student details</h2>
+<form id="resultForm">
+<label for="registrationNumber">BEU registration number</label><input id="registrationNumber" name="registration_number" inputmode="numeric" autocomplete="off" maxlength="11" pattern="[0-9]{11}" placeholder="11-digit registration number" required>
+<label for="college">College</label><select id="college" required><option value="">Select your college</option></select>
+<label for="branch">Branch</label><input id="branch" required placeholder="e.g. Computer Science and Engineering">
+<label for="resultPdf">BEU result PDF</label><input id="resultPdf" type="file" accept="application/pdf,.pdf" required>
+<p class="hint">The website will try to extract your name and semester from this PDF. Check both in the preview.</p>
+<h3>Subject-wise details</h3><p class="hint">Enter one subject per line: Subject code | Subject name | Total marks | Grade</p>
+<textarea id="subjects" rows="5" placeholder="CS101 | Mathematics-I | 78 | A&#10;CS102 | Physics | 72 | B+" required></textarea>
+<label for="sgpa">SGPA</label><input id="sgpa" type="number" min="0" max="10" step="0.01" placeholder="e.g. 8.25" required>
+<label class="consent"><input id="studentConsent" type="checkbox" required><span>I voluntarily consent to processing my uploaded result and entered details for subject-wise records and college/branch reports. I understand I can request deletion. My details will not be submitted without my consent.</span></label>
+<button id="getResult" type="submit">Review my result</button></form><p id="status" role="status" aria-live="polite"></p><section id="preview" hidden><h3>Verify extracted result</h3><dl id="previewDetails"></dl><p class="hint">This is a preview only. Nothing has been saved yet.</p></section>
+<p class="privacy">BEU Result Hub is an independent student project, not an official BEU website. Do not upload another student's result without their consent.</p></section></main><footer>BEU RESULT HUB</footer><script src="/static/app.js"></script></body></html>
