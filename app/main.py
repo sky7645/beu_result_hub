@@ -23,7 +23,7 @@ REGISTRATION_PATTERN = re.compile(r"^\d{11}$")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 RESULT_COLUMNS = ["registration_number", "student_name", "branch", "subject_code",
                   "subject_name", "internal_marks", "external_marks", "total_marks",
-                  "grade", "result_status"]
+                  "grade", "result_status", "consent_given", "consent_timestamp", "consent_version"]
 
 def enforce_rate_limit(request: Request, limit=12, window=60):
     now = time.monotonic()
@@ -128,6 +128,10 @@ async def read_result_rows(file):
     output, invalid = [], 0
     for row in data:
         item = {c: str(row.get(c) if row.get(c) is not None else "").strip() for c in RESULT_COLUMNS}
+        if item["consent_given"].strip().lower() not in ("yes", "true", "1"):
+            raise HTTPException(400, "Consent required: every student row must have consent_given=YES.")
+        if not item["consent_timestamp"] or not item["consent_version"]:
+            raise HTTPException(400, "Each consented row must include consent_timestamp and consent_version.")
         if not REGISTRATION_PATTERN.fullmatch(item["registration_number"]):
             invalid += 1
             continue
@@ -215,7 +219,8 @@ async def result_preview(request: Request, file: UploadFile = File(...),
     audit_upload(request, "preview", len(rows), invalid)
     return {"row_count": len(rows), "invalid_rows_skipped": invalid,
             "columns": RESULT_COLUMNS, "sample": rows[:10],
-            "note": "Uploaded data only; not independently verified by BEU."}
+            "note": "Uploaded data only; not independently verified by BEU.",
+            "consent_check": "Every included row passed the consent fields check."}
 
 @app.post("/api/results/export-results.xlsx")
 async def export_results_xlsx(request: Request, file: UploadFile = File(...),
