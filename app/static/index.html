@@ -15,6 +15,11 @@
   <h3>Prepare a registration list</h3><p class="muted">Upload a CSV with a <code>registration_number</code> column. The checker applies the working SCE 2024 CSE-DS pattern (241531320XX) only; it does not confirm that BEU issued the number or verify a result.</p>
   <div class="upload"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="previewBtn">Validate CSV</button><button id="exportBtn" class="secondary">Download Excel</button></div>
   <p id="message" role="status" aria-live="polite"></p><div id="result" class="result" hidden></div>
+  <div class="notice"><strong>Live official result lookup</strong><p>Choose a published examination and open the matching official BEU result page. Enter your registration number there and complete any CAPTCHA yourself if the portal requests it. BEU controls the result display; this site does not bypass verification or collect your portal credentials.</p></div>
+  <h3>Check a result on BEU</h3>
+  <div class="admin-fields"><input id="lookupReg" inputmode="numeric" maxlength="11" placeholder="Your 11-digit registration number"><select id="lookupExam"><option value="https://beu-bih.ac.in/result-two/B.Tech%203rd%20Semester%20Examination%202025?d=eyJzZW1lc3RlciI6Mywic2Vzc2lvbiI6IjIwMjUiLCJleGFtX2hlbGQiOiJBcHJpbC8yMDI2IiwiZXhhbV9pZCI6IjI1MDEwMyJ9">B.Tech 3rd Semester 2025 (Batch 2024–28)</option><option value="https://beu-bih.ac.in/result-one">All published examinations (BEU result index)</option></select></div>
+  <div class="upload"><button id="openOfficialResult">Continue to official BEU result</button><button id="copyLookupReg" class="secondary">Copy registration number</button></div>
+  <p id="lookupMessage" role="status" aria-live="polite"></p>
   <div class="notice secure"><strong>Authorized result-file processing</strong><p>Upload an official result CSV/XLSX only if you are authorized. Admin token is required; configure ADMIN_API_KEY in Render before using this section.</p></div>
   <h3>Generate college result reports</h3>
   <p class="muted">Required columns: registration_number, student_name, branch, subject_code, subject_name, internal_marks, external_marks, total_marks, grade, result_status</p>
