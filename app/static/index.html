@@ -15,6 +15,12 @@
   <h3>Prepare a registration list</h3><p class="muted">Upload a CSV with a <code>registration_number</code> column. The checker validates the 11-digit format only; it does not confirm a student's identity or result.</p>
   <div class="upload"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="previewBtn">Validate CSV</button><button id="exportBtn" class="secondary">Download Excel</button></div>
   <p id="message" role="status" aria-live="polite"></p><div id="result" class="result" hidden></div>
+  <div class="notice secure"><strong>Authorized result-file processing</strong><p>Upload an official result CSV/XLSX only if you are authorized. Admin token is required; configure ADMIN_API_KEY in Render before using this section.</p></div>
+  <h3>Generate college result reports</h3>
+  <p class="muted">Required columns: registration_number, student_name, branch, subject_code, subject_name, internal_marks, external_marks, total_marks, grade, result_status</p>
+  <div class="admin-fields"><input id="adminToken" type="password" placeholder="Admin token (not stored)"><input id="resultFile" type="file" accept=".csv,.xlsx"></div>
+  <div class="upload"><button id="resultPreviewBtn">Preview results</button><button id="xlsxBtn" class="secondary">Download results Excel</button><button id="pdfBtn" class="secondary">Download results PDF</button></div>
+  <p id="resultMessage" role="status" aria-live="polite"></p><div id="resultSummary" class="result" hidden></div>
   <p class="footnote">*College code is a working configuration and must be confirmed against an authoritative BEU source. Independent student project; not an official BEU service.</p>
 </section>
 </main><footer>BEU RESULT HUB · EARLY DEVELOPMENT BUILD</footer><script src="/static/app.js"></script>
