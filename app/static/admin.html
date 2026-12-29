@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102344"><title>Admin reports — BEU Result Hub</title><link rel="stylesheet" href="/static/styles.css"></head>
+<body><header class="top"><a class="brand" href="/">BEU <span>RESULT HUB</span></a><span class="tag">ADMIN REPORTS</span></header>
+<main><section class="hero"><p class="eyebrow">PRIVATE ADMIN AREA</p><h1>Student result<br><em>reports & exports.</em></h1><p class="intro">Download verified, consented records saved in the BEU Result Hub database.</p></section>
+<section class="panel"><h2>Administrator access</h2><label for="adminToken">Admin access key</label><input id="adminToken" type="password" autocomplete="current-password" placeholder="Enter administrator key" required>
+<h2>Filter report (optional)</h2><label for="college">College name</label><input id="college" placeholder="All colleges">
+<label for="branch">Branch</label><input id="branch" placeholder="All branches">
+<label for="semester">Semester</label><select id="semester"><option value="">All semesters</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+<p class="hint">Leave filters blank to export every saved student record. The report includes subject-wise rows and student details.</p>
+<div class="actions"><button id="pdf" type="button">Download complete PDF</button><button id="xlsx" type="button">Download Excel workbook</button></div>
+<p id="adminStatus" role="status" aria-live="polite"></p>
+<p class="privacy">Keep your admin access key private. Exported reports contain personal student information; store and share them securely.</p></section></main><footer>BEU RESULT HUB · ADMIN</footer><script src="/static/admin.js"></script></body></html>
