@@ -1,4 +1,1 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-python-multipart==0.0.20
-openpyxl==3.1.5
+fastapi==0.115.6\nuvicorn[standard]==0.34.0\npython-multipart==0.0.20\nopenpyxl==3.1.5\nreportlab==4.2.5\n
