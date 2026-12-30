@@ -15,7 +15,7 @@ from pypdf import PdfReader
 import psycopg
 from psycopg.rows import dict_row
 
-app = FastAPI(title="BEU Result Hub", version="0.5.0")
+app = FastAPI(title="BEU Result Hub", version="0.5.1")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 logging.basicConfig(level=logging.INFO)
 audit = logging.getLogger("beu_result_hub.audit")
@@ -201,95 +201,153 @@ def extract_pdf_result(raw: bytes):
         reader = PdfReader(BytesIO(raw))
         if reader.is_encrypted:
             raise HTTPException(400, "This PDF is password-protected. Upload an unlocked result PDF.")
-        text = "\n".join(page.extract_text() or "" for page in reader.pages[:8])
+        if len(reader.pages) > 8:
+            raise HTTPException(422, "This PDF exceeds the supported 8-page result layout. No result was saved.")
+        pages = [page.extract_text() or "" for page in reader.pages]
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(400, "Could not read this PDF. Please upload the original BEU result PDF.")
-    if not text.strip():
-        raise HTTPException(422, "No selectable text was found. This may be a scanned PDF; OCR support is not enabled yet.")
+    if not pages or any(not page.strip() for page in pages):
+        raise HTTPException(422, "One or more pages have no selectable text. Upload the complete original BEU result PDF; OCR support is not enabled.")
 
+    text = "\n".join(pages)
     normalized = re.sub(r"[ \t]+", " ", text)
+
     def field(pattern):
         match = re.search(pattern, normalized, re.I)
         return match.group(1).strip() if match else ""
 
-    registration = field(r"Registration\s*No\s*:\s*(\d{11})")
+    registration = field(r"Registration\s*No\s*:\s*(\d{11})\b")
     student_name = field(r"Student\s*Name\s*:\s*([^\n]+)")
     college_line = field(r"College\s*Name\s*:\s*([^\n]+)")
     course_line = field(r"Course\s*Name\s*:\s*([^\n]+)")
     college = re.sub(r"^\s*\d+\s*-\s*", "", college_line).strip()
     branch = re.sub(r"^\s*\d+\s*-\s*", "", course_line).strip()
-
-    sem_match = re.search(r"Semester\s*:\s*(I{1,3}|IV|V?I{0,3}|VIII|[1-8])\b", normalized, re.I)
+    sem_match = re.search(r"Semester\s*:\s*(VIII|VII|VI|IV|V|III|II|I|[1-8])\b", normalized, re.I)
     semester = sem_match.group(1).upper() if sem_match else ""
     roman = {"I":1,"II":2,"III":3,"IV":4,"V":5,"VI":6,"VII":7,"VIII":8}
     semester_number = roman.get(semester, int(semester) if semester.isdigit() else None)
 
+    if not registration or not student_name or not college or not branch or not semester_number:
+        raise HTTPException(422, "Could not identify all student details and semester in this BEU PDF. No result was saved.")
+
+    marks = r"(?:\d{1,3}|AB|NA|N/A|NE|CA|UMC|-)"
+    grade = r"(?:[A-FOPS][+-]?\*?|AB|NA|N/A|NE|CA|UMC|-)"
+    row_tail = re.compile(
+        rf"^(.*?)\s+({marks})\s+({marks})\s+({marks})\s+({grade})\s+(\d+(?:\.\d+)?)\s*$", re.I
+    )
+    code_pattern = re.compile(r"^(\d{6}[A-Z]?)\b(?:\s+(.*))?$", re.I)
     subject_rows = []
     current_code = None
-    current_name = []
-    row_tail = re.compile(r"^(.*?)\s+((?:\d{1,3}|AB|NA|N/A|NE))\s+((?:\d{1,3}|AB|NA|N/A|NE))\s+((?:\d{1,3}|AB|NA|N/A|NE))\s+([A-F][+]?)\s+(\d+(?:\.\d+)?)\s*$", re.I)
-
-    def flush_subject():
-        nonlocal current_code, current_name
-        if current_code and current_name:
-            joined = " ".join(current_name).strip()
-            tail = row_tail.match(joined)
-            if tail:
-                subject_name, ese, ia, total, grade, credit = tail.groups()
-                subject_rows.append({
-                    "code": current_code, "name": subject_name.strip(),
-                    "external_marks": ese, "internal_marks": ia,
-                    "total_marks": total, "grade": grade.upper(), "credit": credit
-                })
-        current_code, current_name = None, []
-
+    current_parts = []
+    seen_codes = set()
     in_subject_table = False
+    reached_summary = False
+    section_start_count = None
+
+    def incomplete():
+        # Avoid returning extracted student information or partial results.
+        raise HTTPException(422, "A subject row could not be extracted completely or consistently. Upload the original complete BEU result PDF. No result was saved.")
+
+    def finish_row():
+        nonlocal current_code, current_parts
+        joined = " ".join(current_parts).strip()
+        match = row_tail.fullmatch(joined)
+        if not match:
+            return False
+        name, ese, ia, total, grd, credit = match.groups()
+        if not name.strip() or not re.search(r"[A-Za-z]", name):
+            incomplete()
+        if all(v.isdigit() for v in (ese, ia, total)) and int(ese) + int(ia) != int(total):
+            incomplete()
+        if current_code in seen_codes:
+            incomplete()
+        seen_codes.add(current_code)
+        subject_rows.append({
+            "code": current_code, "name": name.strip(),
+            "external_marks": ese.upper(), "internal_marks": ia.upper(),
+            "total_marks": total.upper(), "grade": grd.upper(), "credit": credit
+        })
+        current_code, current_parts = None, []
+        return True
+
+    def is_table_noise(line):
+        upper = line.upper()
+        return (
+            re.sub(r"\s+", "", upper) == "BIHARENGINEERINGUNIVERSITY,PATNA"
+            or upper in ("SUBJECT", "CODE", "WEB COPY", "BIHAR ENGINEERING UNIVERSITY,", "BIHAR ENGINEERING UNIVERSITY, PATNA", "PATNA", "ACCESSIBILITY")
+            or upper.startswith(("SUBJECT CODE SUBJECT NAME", "CODE SUBJECT NAME", "SUBJECT NAME ESE IA"))
+            or re.fullmatch(r"\d{1,2}/\d{1,2}/\d{2,4},\s+\d{1,2}:\d{2}\s*(?:AM|PM)\s+BEU BIHAR", upper) is not None
+            or upper.startswith("HTTPS://BEU-BIH.AC.IN/")
+            or re.fullmatch(r"\d+\s*/\s*\d+", line) is not None
+            or all(ord(c) >= 0xE000 and ord(c) <= 0xF8FF for c in line)
+        )
+
     for raw_line in text.splitlines():
         line = re.sub(r"\s+", " ", raw_line).strip()
         upper = line.upper()
+        if not line:
+            continue
         if upper in ("THEORY", "PRACTICAL"):
+            if reached_summary or current_code or (section_start_count is not None and len(subject_rows) == section_start_count):
+                incomplete()
             in_subject_table = True
-            flush_subject()
+            section_start_count = len(subject_rows)
             continue
         if upper.startswith("SGPA") or upper.startswith("REMARKS"):
-            flush_subject()
+            if current_code or (in_subject_table and section_start_count == len(subject_rows)):
+                incomplete()
+            if in_subject_table:
+                reached_summary = True
             in_subject_table = False
-        if not in_subject_table or not line:
             continue
-        code_match = re.match(r"^(\d{6}[A-Z]?)\s+(.+)$", line, re.I)
+        if not in_subject_table:
+            continue
+        if is_table_noise(line):
+            continue
+        code_match = code_pattern.fullmatch(line)
         if code_match:
-            flush_subject()
+            if current_code:
+                incomplete()
             current_code = code_match.group(1).upper()
-            current_name = [code_match.group(2)]
+            current_parts = [code_match.group(2) or ""]
+            finish_row()
         elif current_code:
-            current_name.append(line)
-    flush_subject()
+            current_parts.append(line)
+            finish_row()
+        else:
+            # Unrecognized lines in the table may be a dropped or split subject row.
+            incomplete()
 
+    if current_code or not subject_rows or not reached_summary:
+        incomplete()
+
+    # A complete BEU summary contains eight semester values plus current CGPA.
+    # A dash is a legitimate explicitly printed unavailable value, unlike a missing column.
     sgpa_values = {}
-    sgpa_match = re.search(r"SGPA\s+((?:[\d.]+\s+|-\s+){8,9}[\d.]+)", normalized, re.I)
-    if sgpa_match:
-        vals = re.findall(r"\d+(?:\.\d+)?|-", sgpa_match.group(1))
-        if len(vals) >= 9:
+    current_cgpa = ""
+    for raw_line in text.splitlines():
+        match = re.fullmatch(r"\s*SGPA\s+((?:\d+(?:\.\d+)?|-)\s+(?:(?:\d+(?:\.\d+)?|-)\s+){7}(?:\d+(?:\.\d+)?|-))\s*", raw_line, re.I)
+        if match:
+            vals = match.group(1).split()
+            if any(v != "-" and not 0 <= float(v) <= 10 for v in vals):
+                raise HTTPException(422, "The SGPA/CGPA summary contains an invalid value. No result was saved.")
             sgpa_values = {str(i+1): vals[i] for i in range(8)}
             current_cgpa = vals[8]
-        else:
-            current_cgpa = ""
-    else:
-        current_cgpa = ""
-    remarks = field(r"Remarks:\s*([A-Z ]+)")
-    if not registration or not student_name or not college or not branch:
-        raise HTTPException(422, "Could not identify all student details in this BEU PDF. Please upload the original result PDF.")
-    if not subject_rows:
-        raise HTTPException(422, "Student details were detected, but the subject table could not be parsed reliably. This PDF layout needs review.")
+            break
+    remarks = field(r"Remarks:\s*([^\n]+)")
+    if not sgpa_values or not remarks:
+        raise HTTPException(422, "The complete SGPA/CGPA summary or result status could not be extracted. No result was saved.")
+
     return {
         "registration_number": registration, "student_name": student_name,
-        "college": college, "branch": branch, "semester": semester_number or semester,
-        "subjects": subject_rows, "sgpa": sgpa_values.get(str(semester_number), "") if semester_number else "",
-        "semester_sgpa": sgpa_values, "cgpa": current_cgpa, "result_status": remarks,
-        "extraction_note": "Automatically extracted from the uploaded selectable-text BEU PDF. Verify every field before confirmation."
+        "college": college, "branch": branch, "semester": semester_number,
+        "subjects": subject_rows, "sgpa": sgpa_values[str(semester_number)] if sgpa_values[str(semester_number)] != "-" else "",
+        "semester_sgpa": sgpa_values, "cgpa": current_cgpa if current_cgpa != "-" else "", "result_status": remarks,
+        "extraction_note": "Extracted from the uploaded selectable-text BEU PDF. Verify every subject, mark and summary against the original before confirmation."
     }
+
 
 @app.post("/api/student/preview")
 async def student_result_preview(
@@ -526,3 +584,4 @@ def admin_results_export(fmt: str, college: str, branch: str, semester: int):
     out.seek(0)
     return StreamingResponse(out, media_type="application/pdf",
         headers={"Content-Disposition":'attachment; filename="beu-results.pdf"'})
+
