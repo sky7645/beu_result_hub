@@ -585,3 +585,39 @@ def admin_results_export(fmt: str, college: str, branch: str, semester: int):
     return StreamingResponse(out, media_type="application/pdf",
         headers={"Content-Disposition":'attachment; filename="beu-results.pdf"'})
 
+
+
+@app.get("/api/public/summary")
+def public_summary():
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT college, branch, semester, count(*) AS students,
+                CASE WHEN count(sgpa)>=10 THEN round(avg(sgpa),1) END AS sgpa,
+                CASE WHEN count(cgpa)>=10 THEN round(avg(cgpa),1) END AS cgpa
+                FROM student_results WHERE consent_given IS TRUE
+                GROUP BY college,branch,semester HAVING count(*)>=10
+                ORDER BY college,branch,semester""")
+            return {"groups":cur.fetchall()}
+
+@app.get("/api/public/results.{fmt}")
+def public_export(fmt: str):
+    cols=["college","branch","semester","students","sgpa","cgpa"]
+    data=[[str(r[c]) if r[c] is not None else "" for c in cols] for r in public_summary()["groups"]]
+    out=BytesIO()
+    if fmt=="xlsx":
+        wb=Workbook(); ws=wb.active; ws.append(cols)
+        for row in data:
+            ws.append(row)
+            for cell in ws[ws.max_row]: cell.data_type="s"
+        wb.save(out)
+        media="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    elif fmt=="pdf":
+        from xml.sax.saxutils import escape
+        style=getSampleStyleSheet()["BodyText"]
+        table=Table([cols]+[[Paragraph(escape(v),style) for v in row] for row in data],colWidths=[210,210,65,65,65,65],repeatRows=1)
+        SimpleDocTemplate(out,pagesize=landscape(A4),leftMargin=30,rightMargin=30).build([Paragraph("BEU public statistics",getSampleStyleSheet()["Title"]),table])
+        media="application/pdf"
+    else:
+        raise HTTPException(404,"Unknown format")
+    out.seek(0)
+    return StreamingResponse(out,media_type=media,headers={"Content-Disposition":f'attachment; filename="beu-public-statistics.{fmt}"'})
